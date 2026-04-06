@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>班级论坛</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .modal-mask {
+      backdrop-filter: blur(4px);
+    }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <!-- 导航栏 -->
+  <nav class="bg-blue-600 text-white shadow-md sticky top-0 z-30">
+    <div class="container mx-auto px-4 py-3 flex justify-between items-center">
+      <h1 class="text-xl font-bold">班级论坛</h1>
+      <div id="nav-right" class="flex gap-3">
+        <!-- 登录/注册按钮 登录后替换为用户名和退出按钮 -->
+      </div>
+    </div>
+  </nav>
+
+  <!-- 主内容区 -->
+  <main class="container mx-auto px-4 py-6 max-w-4xl">
+    <!-- 发帖区域 -->
+    <div id="post-form" class="bg-white rounded-lg shadow-md p-5 mb-6 hidden">
+      <h2 class="text-lg font-semibold mb-3">发布新帖子</h2>
+      <input id="post-title" type="text" placeholder="请输入帖子标题" class="w-full border border-gray-300 rounded-lg px-4 py-2 mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      <textarea id="post-content" rows="4" placeholder="请输入帖子内容" class="w-full border border-gray-300 rounded-lg px-4 py-2 mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+     
+<!-- 图片视频预览区 -->
+  <div class="preview-container" id="previewBox" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;"></div>
+
+  <!-- 选择文件按钮 -->
+  <label style="padding:6px 10px;cursor:pointer;">
+    📎 选择附件
+    <input type="file" id="mediaFile" multiple style="display:none;">
+  </label>  
+<button 
+  id="submit-post" 
+  class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition"
+  onclick="sendMessage()"
+>
+  发布帖子
+</button>
+    </div>
+
+    <!-- 未登录提示 -->
+    <div id="guest-tip" class="bg-white rounded-lg shadow-md p-6 mb-6 text-center">
+      <p class="text-gray-600 mb-3">请先登录账号，即可发帖、点赞、评论</p>
+      <button id="guest-login-btn" class="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition">去登录</button>
+    </div>
+
+    <!-- 帖子列表 -->
+    <div id="posts-list" class="space-y-6">
+      <!-- 帖子内容会动态渲染在这里 -->
+    </div>
+  </main>
+
+  <!-- 登录模态框 -->
+  <div id="login-modal" class="fixed inset-0 z-50 flex items-center justify-center hidden">
+    <div class="modal-mask absolute inset-0 bg-black/30"></div>
+    <div class="bg-white rounded-lg shadow-lg w-full max-w-md p-6 relative z-10">
+      <h2 class="text-xl font-bold text-center mb-4">登录账号</h2>
+      <input id="login-username" type="text" placeholder="请输入用户名" class="w-full border border-gray-300 rounded-lg px-4 py-2 mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      <input id="login-password" type="password" placeholder="请输入密码" class="w-full border border-gray-300 rounded-lg px-4 py-2 mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      <button id="login-submit" class="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition mb-3">登录</button>
+      <p class="text-center text-gray-600 text-sm">还没有账号？<button id="to-register" class="text-blue-600 hover:underline">立即注册</button></p>
+      <button id="close-login" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600">×</button>
+    </div>
+  </div>
+
+  <!-- 注册模态框 -->
+  <div id="register-modal" class="fixed inset-0 z-50 flex items-center justify-center hidden">
+    <div class="modal-mask absolute inset-0 bg-black/30"></div>
+    <div class="bg-white rounded-lg shadow-lg w-full max-w-md p-6 relative z-10">
+      <h2 class="text-xl font-bold text-center mb-4">注册账号</h2>
+      <input id="register-username" type="text" placeholder="请设置用户名" class="w-full border border-gray-300 rounded-lg px-4 py-2 mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      <input id="register-password" type="password" placeholder="请设置密码" class="w-full border border-gray-300 rounded-lg px-4 py-2 mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      <input id="register-confirm" type="password" placeholder="请确认密码" class="w-full border border-gray-300 rounded-lg px-4 py-2 mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500">
+      <button id="register-submit" class="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 transition mb-3">注册</button>
+      <p class="text-center text-gray-600 text-sm">已有账号？<button id="to-login" class="text-blue-600 hover:underline">去登录</button></p>
+      <button id="close-register" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600">×</button>
+    </div>
+  </div>
+
+  <script>
+    // 全局状态
+    let currentUser = null;
+    let posts = [];
+    let openCommentAreas = new Set();
+
+    // 工具函数：HTML转义（防止XSS）
+    function escapeHtml(str) {
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    }
+
+    // 工具函数：渲染评论内容（支持@用户名蓝色显示）
+    function renderCommentContent(content) {
+      // 将@用户名替换为蓝色样式
+      return content.replace(/@([\w\u4e00-\u9fa5\-]+)/g, '<span class="text-blue-600">@$1</span>');
+    }
+
+    // 工具函数：时间格式化
+    function formatTime(timestamp) {
+      const date = new Date(timestamp);
+      return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')} ${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;
+    }
+
+    // 工具函数：请求封装
+    async function request(url, options = {}) {
+      options.credentials = 'include';
+      options.headers = { 'Content-Type': 'application/json', ...options.headers };
+      if (options.body) options.body = JSON.stringify(options.body);
+      
+      const res = await fetch(url, options);
+      return await res.json();
+    }
+
+    // 渲染导航栏
+    function renderNav() {
+      const navRight = document.getElementById('nav-right');
+      if (currentUser) {
+        navRight.innerHTML = `
+          <span class="flex items-center">你好，${escapeHtml(currentUser.username)}</span>
+          <button id="logout-btn" class="bg-blue-500 hover:bg-blue-400 px-3 py-1 rounded transition">退出登录</button>
+        `;
+        document.getElementById('logout-btn').onclick = handleLogout;
+      } else {
+        navRight.innerHTML = `
+          <button id="login-btn" class="bg-blue-500 hover:bg-blue-400 px-3 py-1 rounded transition">登录</button>
+          <button id="register-btn" class="bg-white text-blue-600 hover:bg-gray-100 px-3 py-1 rounded transition">注册</button>
+        `;
+        document.getElementById('login-btn').onclick = () => loginModal.classList.remove('hidden');
+        document.getElementById('register-btn').onclick = () => registerModal.classList.remove('hidden');
+      }
+    }
+
+    // 渲染发帖区域
+    function renderPostForm() {
+      const postForm = document.getElementById('post-form');
+      const guestTip = document.getElementById('guest-tip');
+      if (currentUser) {
+        postForm.classList.remove('hidden');
+        guestTip.classList.add('hidden');
+      } else {
+        postForm.classList.add('hidden');
+        guestTip.classList.remove('hidden');
+      }
+    }
+
+    // 渲染评论区（支持@功能：被@的评论显示在被@用户的评论下方并缩进）
+    function renderComments(postId, comments) {
+      const commentList = document.getElementById(`comments-${postId}`);
+
+      // 按备注分离：带 mention 的和普通的
+      const mentionsMap = {}; // mentionedUserName -> [comment, ...]
+      const baseComments = [];
+      comments.forEach(c => {
+        if (c.mentionedUserName) {
+          mentionsMap[c.mentionedUserName] = mentionsMap[c.mentionedUserName] || [];
+          mentionsMap[c.mentionedUserName].push(c);
+        } else {
+          baseComments.push(c);
+        }
+      });
+
+      // 渲染单条评论（isMention 控制缩进）
+      function renderSingle(comment, isMention) {
+        const likeCount = comment.likes ? comment.likes.length : 0;
+        const mediaHtml = comment.media && comment.media.length > 0 ? `
+          <div class="mt-2 grid grid-cols-2 gap-2">
+            ${comment.media.map(media => {
+              if (media.mimetype.startsWith('image/')) {
+                return `<img src="${media.url}" alt="${escapeHtml(media.originalname)}" class="w-full h-28 object-cover rounded-lg cursor-pointer" onclick="window.open(this.src)">`;
+              }
+              if (media.mimetype.startsWith('video/')) {
+                return `<video src="${media.url}" controls class="w-full h-28 object-cover rounded-lg"></video>`;
+              }
+              return `<a href="/uploads/download/${encodeURIComponent(media.filename)}" download="${escapeHtml(media.originalname)}" class="text-sm text-blue-600 underline">${escapeHtml(media.originalname)}</a>`;
+            }).join('')}
+          </div>
+        ` : '';
+
+        return `
+          <div class="border-t border-gray-100 pt-3 pb-1 ${isMention ? 'pl-4' : ''}">
+            <div class="flex justify-between items-center mb-1">
+              <span class="font-medium text-sm text-blue-600">${escapeHtml(comment.userName)}</span>
+              <span class="text-xs text-gray-400">${formatTime(comment.createTime)}</span>
+            </div>
+            <p class="text-gray-700 text-sm">${renderCommentContent(escapeHtml(comment.content))}</p>
+            ${mediaHtml}
+            <div class="mt-2 flex items-center gap-3 text-sm text-gray-500">
+              <button data-post-id="${postId}" data-comment-id="${comment.id}" class="comment-like-btn flex items-center gap-1 hover:text-red-500 transition">
+                <span>👍</span>
+                <span class="comment-like-count">${likeCount}</span>
+              </button>
+              <button data-post-id="${postId}" data-comment-id="${comment.id}" data-username="${escapeHtml(comment.userName)}" class="comment-reply-btn flex items-center gap-1 hover:text-blue-500 transition">
+                <span>💬</span>
+                <span>回复</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      let html = '';
+      // 先按已有顺序渲染没有 mention 的评论，并在每条后面插入针对该用户的被@评论
+      baseComments.forEach(c => {
+        html += renderSingle(c, false);
+        const mlist = mentionsMap[c.userName] || [];
+        mlist.forEach(mc => { html += renderSingle(mc, true); });
+        delete mentionsMap[c.userName];
+      });
+
+      // 还剩下的 mention（被@用户没有发表过评论），放在末尾
+      Object.values(mentionsMap).forEach(arr => {
+        arr.forEach(mc => { html += renderSingle(mc, true); });
+      });
+
+      commentList.innerHTML = html;
+    }
+
+    // 渲染帖子列表
+    function renderPosts() {
+      const postsList = document.getElementById('posts-list');
+      postsList.innerHTML = posts.map(post => {
+        const isLiked = currentUser && post.likes.includes(currentUser.id);
+        return `
+          <div class="bg-white rounded-lg shadow-md p-5">
+            <h3 class="text-lg font-semibold mb-2">${escapeHtml(post.title)}</h3>
+            <div class="flex items-center text-sm text-gray-500 mb-3 gap-4">
+              <span>作者：${escapeHtml(post.authorName)}</span>
+              <span>${formatTime(post.createTime)}</span>
+            </div>
+            <div class="text-gray-700 mb-4 whitespace-pre-wrap">${escapeHtml(post.content)}</div>
+            ${post.media && post.media.length > 0 ? `
+              <div class="media-container mb-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                ${post.media.map(media => {
+                  if (media.mimetype.startsWith('image/')) {
+                    return `<img src="${media.url}" alt="${escapeHtml(media.originalname)}" class="w-full h-48 object-cover rounded-lg cursor-pointer" onclick="window.open(this.src)">`;
+                  } else if (media.mimetype.startsWith('video/')) {
+                    return `<video src="${media.url}" controls class="w-full h-48 object-cover rounded-lg"></video>`;
+                  } else {
+                    return `<a href="/uploads/download/${encodeURIComponent(media.filename)}" download="${escapeHtml(media.originalname)}" class="text-sm text-blue-600 underline">${escapeHtml(media.originalname)}</a>`;
+                  }
+                }).join('')}
+              </div>
+            ` : ''}
+            <div class="flex gap-4 border-t border-gray-100 pt-3 mb-4 items-center">
+              <button data-post-id="${post.id}" class="like-btn flex items-center gap-1 text-sm ${isLiked ? 'text-red-500' : 'text-gray-500'} hover:text-red-500 transition">
+                <span>👍</span>
+                <span class="like-count">${post.likes.length}</span>
+              </button>
+              <button data-post-id="${post.id}" class="comment-toggle flex items-center gap-1 text-sm text-gray-500 hover:text-blue-500 transition">
+                <span>💬</span>
+                <span>${post.comments.length}</span>
+              </button>
+              ${currentUser && currentUser.id === post.authorId ? `
+                <button data-post-id="${post.id}" class="delete-post-btn flex items-center gap-1 text-sm text-gray-500 hover:text-red-500 transition">
+                  <span>🗑️</span>
+                  <span>删除</span>
+                </button>
+              ` : ''}
+            </div>
+            <div class="comment-area hidden">
+              ${currentUser ? `
+                <div class="flex flex-col gap-2 mb-3">
+                  <div class="flex gap-2">
+                    <input data-post-id="${post.id}" type="text" class="comment-input flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="写下你的评论...">
+                    <button data-post-id="${post.id}" class="comment-submit bg-blue-600 text-white px-3 py-2 rounded-lg text-sm hover:bg-blue-700 transition">发送</button>
+                  </div>
+                  <div class="flex flex-col gap-2">
+                    <div id="commentPreview-${post.id}" class="comment-preview flex flex-wrap gap-2"></div>
+                    <label class="inline-flex items-center gap-2 text-sm text-blue-600 hover:text-blue-800 cursor-pointer">
+                      📎 添加附件
+                      <input type="file" data-post-id="${post.id}" class="comment-file-input hidden" multiple>
+                    </label>
+                  </div>
+                </div>
+              ` : '<p class="text-sm text-gray-500 mb-3">请登录后参与评论</p>'}
+              <div id="comments-${post.id}" class="space-y-2 max-h-60 overflow-y-auto">
+                <!-- 评论内容渲染在这里 -->
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 重新打开之前展开的评论区
+      openCommentAreas.forEach(postId => {
+        const toggleBtn = document.querySelector(`.comment-toggle[data-post-id="${postId}"]`);
+        const commentArea = toggleBtn ? toggleBtn.parentElement.nextElementSibling : null;
+        if (commentArea) {
+          commentArea.classList.remove('hidden');
+        }
+      });
+
+      // 绑定点赞事件
+      document.querySelectorAll('.like-btn').forEach(btn => {
+        btn.onclick = async () => {
+          if (!currentUser) {
+            alert('请先登录');
+            return;
+          }
+          const postId = btn.dataset.postId;
+          const res = await request(`/api/posts/${postId}/like`, { method: 'POST' });
+          if (res.success) {
+            btn.querySelector('.like-count').textContent = res.likeCount;
+            btn.classList.toggle('text-red-500', res.isLiked);
+            btn.classList.toggle('text-gray-500', !res.isLiked);
+          }
+        };
+      });
+
+      // 绑定评论区展开/收起事件
+      document.querySelectorAll('.comment-toggle').forEach(btn => {
+        btn.onclick = () => {
+          const commentArea = btn.parentElement.nextElementSibling;
+          commentArea.classList.toggle('hidden');
+          const postId = btn.dataset.postId;
+          if (!postId) return;
+          if (commentArea.classList.contains('hidden')) {
+            openCommentAreas.delete(postId);
+          } else {
+            openCommentAreas.add(postId);
+          }
+        };
+      });
+
+      // 绑定评论提交事件
+      document.querySelectorAll('.comment-submit').forEach(btn => {
+        btn.onclick = async () => {
+          const postId = btn.dataset.postId;
+          const input = document.querySelector(`.comment-input[data-post-id="${postId}"]`);
+          const content = input.value.trim();
+          if (!content && (!commentFiles[postId] || commentFiles[postId].length === 0)) return;
+
+          const formData = new FormData();
+          formData.append('content', content);
+          if (commentFiles[postId]) {
+            commentFiles[postId].forEach(file => formData.append('media[]', file));
+          }
+
+          const res = await fetch(`/api/posts/${postId}/comments`, {
+            method: 'POST',
+            body: formData,
+            credentials: 'include'
+          });
+          const data = await res.json();
+
+          if (data.success) {
+            input.value = '';
+            commentFiles[postId] = [];
+            const fileInput = document.querySelector(`.comment-file-input[data-post-id="${postId}"]`);
+            if (fileInput) fileInput.value = '';
+            renderCommentPreview(postId);
+            await loadPosts();
+          } else {
+            alert(data.message);
+          }
+        };
+      });
+
+      // 绑定评论附件输入事件
+      document.querySelectorAll('.comment-file-input').forEach(input => {
+        input.onchange = function() {
+          const postId = this.dataset.postId;
+          const files = Array.from(this.files);
+          commentFiles[postId] = [...(commentFiles[postId] || []), ...files];
+          this.value = '';
+          renderCommentPreview(postId);
+        };
+      });
+
+      // 绑定删除帖子事件
+      document.querySelectorAll('.delete-post-btn').forEach(btn => {
+        btn.onclick = async () => {
+          const postId = btn.dataset.postId;
+          if (!confirm('确认要删除此帖子吗？')) return;
+
+          const res = await fetch(`/api/posts/${postId}`, {
+            method: 'DELETE',
+            credentials: 'include'
+          });
+          const data = await res.json();
+          if (data.success) {
+            alert('删除成功');
+            await loadPosts();
+          } else {
+            alert(data.message || '删除失败');
+          }
+        };
+      });
+
+      // 渲染每个帖子的评论
+      posts.forEach(post => {
+        renderComments(post.id, post.comments);
+      });
+
+      // 绑定评论点赞事件
+      document.querySelectorAll('.comment-like-btn').forEach(btn => {
+        btn.onclick = async () => {
+          console.log('comment-like clicked', btn.dataset);
+          if (!currentUser) { alert('请先登录'); return; }
+          const postId = btn.dataset.postId;
+          const commentId = btn.dataset.commentId;
+          try {
+            console.log('sending like request', { postId, commentId });
+            const res = await fetch(`/api/posts/${postId}/comments/${commentId}/like`, { method: 'POST', credentials: 'include' });
+            console.log('raw response status', res.status);
+            const data = await res.json();
+            console.log('like response data', data);
+            if (data.success) {
+              await loadPosts();
+            } else {
+              alert(data.message || '操作失败');
+            }
+          } catch (err) {
+            console.error('like request failed', err);
+            alert('请求失败，请查看控制台');
+          }
+        };
+      });
+
+      // 绑定评论回复事件（在输入框中插入 @username 并聚焦）
+      document.querySelectorAll('.comment-reply-btn').forEach(btn => {
+        btn.onclick = () => {
+          const postId = btn.dataset.postId;
+          const username = btn.dataset.username;
+          const input = document.querySelector(`.comment-input[data-post-id="${postId}"]`);
+          if (!input) return;
+          const val = input.value.trim();
+          const prefix = `@${username} `;
+          if (!val.startsWith(prefix)) {
+            input.value = prefix + (val ? val + ' ' : '');
+          }
+          input.focus();
+        };
+      });
+    }
+
+    // 加载帖子列表
+    async function loadPosts() {
+      const res = await request('/api/posts');
+      if (res.success) {
+        posts = res.posts;
+        renderPosts();
+      }
+    }
+
+    // 加载当前用户信息
+    async function loadUser() {
+      const res = await request('/api/user');
+      if (res.success) {
+        currentUser = res.user;
+        renderNav();
+        renderPostForm();
+      }
+    }
+
+    // 处理注册
+    async function handleRegister() {
+      const username = document.getElementById('register-username').value.trim();
+      const password = document.getElementById('register-password').value.trim();
+      const confirm = document.getElementById('register-confirm').value.trim();
+
+      if (!username || !password) {
+        alert('用户名和密码不能为空');
+        return;
+      }
+      if (password !== confirm) {
+        alert('两次输入的密码不一致');
+        return;
+      }
+
+      const res = await request('/api/register', {
+        method: 'POST',
+        body: { username, password }
+      });
+
+      if (res.success) {
+        alert(res.message);
+        registerModal.classList.add('hidden');
+        loginModal.classList.remove('hidden');
+        // 清空输入框
+        document.getElementById('register-username').value = '';
+        document.getElementById('register-password').value = '';
+        document.getElementById('register-confirm').value = '';
+      } else {
+        alert(res.message);
+      }
+    }
+
+    // 处理登录
+    async function handleLogin() {
+      const username = document.getElementById('login-username').value.trim();
+      const password = document.getElementById('login-password').value.trim();
+
+      const res = await request('/api/login', {
+        method: 'POST',
+        body: { username, password }
+      });
+
+      if (res.success) {
+        currentUser = res.user;
+        loginModal.classList.add('hidden');
+        renderNav();
+        renderPostForm();
+        await loadPosts();
+        // 清空输入框
+        document.getElementById('login-username').value = '';
+        document.getElementById('login-password').value = '';
+      } else {
+        alert(res.message);
+      }
+    }
+
+    // 处理退出登录
+    async function handleLogout() {
+      const res = await request('/api/logout', { method: 'POST' });
+      if (res.success) {
+        currentUser = null;
+        renderNav();
+        renderPostForm();
+        await loadPosts();
+      }
+    }
+
+    // 处理发帖
+    async function handlePost() {
+      const title = document.getElementById('post-title').value.trim();
+      const content = document.getElementById('post-content').value.trim();
+
+      if (!title || !content) {
+        alert('标题和内容不能为空');
+        return;
+      }
+
+      const res = await request('/api/posts', {
+        method: 'POST',
+        body: { title, content }
+      });
+
+      if (res.success) {
+        alert(res.message);
+        document.getElementById('post-title').value = '';
+        document.getElementById('post-content').value = '';
+        await loadPosts();
+      } else {
+        alert(res.message);
+      }
+    }
+
+    // 页面初始化
+    const loginModal = document.getElementById('login-modal');
+    const registerModal = document.getElementById('register-modal');
+
+    // 模态框关闭事件
+    document.getElementById('close-login').onclick = () => loginModal.classList.add('hidden');
+    document.getElementById('close-register').onclick = () => registerModal.classList.add('hidden');
+    document.getElementById('to-register').onclick = () => {
+      loginModal.classList.add('hidden');
+      registerModal.classList.remove('hidden');
+    };
+    document.getElementById('to-login').onclick = () => {
+      registerModal.classList.add('hidden');
+      loginModal.classList.remove('hidden');
+    };
+    document.getElementById('guest-login-btn').onclick = () => loginModal.classList.remove('hidden');
+
+    // 发帖按钮事件
+    document.getElementById('submit-post').onclick = sendMessage;
+
+    // 注册/登录提交事件
+    document.getElementById('register-submit').onclick = handleRegister;
+    document.getElementById('login-submit').onclick = handleLogin;
+
+    // 页面加载时初始化
+    window.onload = async () => {
+      await loadUser();
+      await loadPosts();
+    };
+
+// 存储选中的帖子图片/视频
+let selectedFiles = [];
+const previewBox = document.getElementById('previewBox');
+const mediaFile = document.getElementById('mediaFile');
+
+// 存储评论附件，按 postId 分组
+const commentFiles = {};
+
+function renderCommentPreview(postId) {
+  const previewContainer = document.getElementById(`commentPreview-${postId}`);
+  if (!previewContainer) return;
+  const files = commentFiles[postId] || [];
+  previewContainer.innerHTML = '';
+  files.forEach((file, index) => {
+    const item = document.createElement('div');
+    item.style.position = 'relative';
+    item.style.width = '70px';
+    item.style.height = '70px';
+    item.style.border = '1px solid #d1d5db';
+    item.style.borderRadius = '0.5rem';
+    item.style.overflow = 'hidden';
+    item.style.display = 'flex';
+    item.style.alignItems = 'center';
+    item.style.justifyContent = 'center';
+    item.style.background = '#f9fafb';
+    const isImage = file.type.startsWith('image/');
+    const isVideo = file.type.startsWith('video/');
+    if (isImage) {
+      const img = document.createElement('img');
+      img.src = URL.createObjectURL(file);
+      img.style.width = '100%';
+      img.style.height = '100%';
+      img.style.objectFit = 'cover';
+      item.appendChild(img);
+    } else if (isVideo) {
+      const video = document.createElement('video');
+      video.src = URL.createObjectURL(file);
+      video.style.width = '100%';
+      video.style.height = '100%';
+      video.style.objectFit = 'cover';
+      video.muted = true;
+      video.controls = false;
+      item.appendChild(video);
+    } else {
+      const label = document.createElement('div');
+      label.style.padding = '6px';
+      label.style.textAlign = 'center';
+      label.style.fontSize = '12px';
+      label.textContent = file.name;
+      item.appendChild(label);
+    }
+    const del = document.createElement('div');
+    del.innerText = '×';
+    del.style.position = 'absolute';
+    del.style.top = '2px';
+    del.style.right = '2px';
+    del.style.background = 'rgba(0,0,0,0.5)';
+    del.style.color = '#fff';
+    del.style.padding = '2px 6px';
+    del.style.borderRadius = '999px';
+    del.style.cursor = 'pointer';
+    del.onclick = () => {
+      commentFiles[postId].splice(index, 1);
+      renderCommentPreview(postId);
+    };
+    item.appendChild(del);
+    previewContainer.appendChild(item);
+  });
+}
+
+// 选择文件后预览
+mediaFile.addEventListener('change', function(e) {
+  const files = Array.from(e.target.files);
+  selectedFiles = [...selectedFiles, ...files];
+  renderPreview();
+});
+
+// 渲染预览图
+function renderPreview() {
+  previewBox.innerHTML = '';
+  selectedFiles.forEach((file, index) => {
+    const item = document.createElement('div');
+    item.style.position = 'relative';
+    item.style.width = '70px';
+    item.style.height = '70px';
+
+    let mediaElement;
+    const isImage = file.type.startsWith('image/');
+    const isVideo = file.type.startsWith('video/');
+    if (isImage) {
+      mediaElement = document.createElement('img');
+      mediaElement.src = URL.createObjectURL(file);
+      mediaElement.style.width = '100%';
+      mediaElement.style.height = '100%';
+      mediaElement.style.objectFit = 'cover';
+    } else if (isVideo) {
+      mediaElement = document.createElement('video');
+      mediaElement.src = URL.createObjectURL(file);
+      mediaElement.style.width = '100%';
+      mediaElement.style.height = '100%';
+      mediaElement.style.objectFit = 'cover';
+      mediaElement.muted = true;
+      mediaElement.controls = false;
+    } else {
+      mediaElement = document.createElement('div');
+      mediaElement.style.padding = '8px';
+      mediaElement.style.textAlign = 'center';
+      mediaElement.style.fontSize = '12px';
+      mediaElement.textContent = file.name;
+    }
+
+    const del = document.createElement('div');
+    del.innerText = '×';
+    del.style.position = 'absolute';
+    del.style.top = '2px';
+    del.style.right = '2px';
+    del.style.background = 'rgba(0,0,0,.5)';
+    del.style.color = '#fff';
+    del.style.padding = '2px 6px';
+    del.style.borderRadius = '50%';
+    del.style.cursor = 'pointer';
+    del.onclick = () => {
+      selectedFiles.splice(index, 1);
+      renderPreview();
+    };
+
+    item.appendChild(mediaElement);
+    item.appendChild(del);
+    previewBox.appendChild(item);
+  });
+}
+
+
+async function sendMessage() {
+  const title = document.getElementById('post-title').value.trim();
+  const content = document.getElementById('post-content').value.trim();
+
+  if (!title || !content) {
+    alert('标题和内容不能为空');
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append('title', title);
+  formData.append('content', content);
+  selectedFiles.forEach(file => formData.append('media[]', file));
+
+  try {
+    const res = await fetch('/api/posts', {
+      method: 'POST',
+      body: formData,
+      credentials: 'include'
+    });
+    const data = await res.json();
+    if (data.success) {
+      alert('发帖成功！');
+      document.getElementById('post-title').value = '';
+      document.getElementById('post-content').value = '';
+      selectedFiles = [];
+      previewBox.innerHTML = '';
+      await loadPosts();
+    } else {
+      alert('发帖失败: ' + data.message);
+    }
+  } catch (err) {
+    console.error('网络错误:', err);
+    alert('网络错误，请检查服务器是否运行');
+  }
+} 
+</script>
+</body>
+</html>
